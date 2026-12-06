@@ -45,6 +45,17 @@ def _demo(args: argparse.Namespace) -> None:
     run_train(paths, seed=args.seed)
 
 
+def _report(args: argparse.Namespace) -> None:
+    from loganomaly.report import build_report
+    from loganomaly.workspace import Workspace
+
+    text = build_report(Workspace.open(args.out), top=args.top)
+    target = args.out / "report.md"
+    target.write_text(text, encoding="utf-8")
+    print(text)
+    logging.info("report written to %s", target)
+
+
 def _synth(args: argparse.Namespace) -> None:
     from loganomaly.data.synthetic import generate
 
@@ -86,6 +97,11 @@ def build_parser() -> argparse.ArgumentParser:
     d.add_argument("--blocks", type=int, default=5000)
     d.add_argument("--seed", type=int, default=7)
     d.set_defaults(func=_demo)
+
+    r = sub.add_parser("report", help="markdown results and error analysis")
+    r.add_argument("--out", type=Path, default=Path("artifacts"))
+    r.add_argument("--top", type=int, default=3, help="template sets to list per error type")
+    r.set_defaults(func=_report)
 
     s = sub.add_parser("synth", help="generate a synthetic HDFS-like dataset")
     s.add_argument("--out", type=Path, default=Path("data/synthetic"))

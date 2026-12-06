@@ -1,4 +1,4 @@
-.PHONY: install lint format test demo hdfs dashboard dashboard-demo docker-build docker-run
+.PHONY: install lint format test demo hdfs report dashboard dashboard-demo docker-build docker-run
 
 HDFS_LOG    ?= data/raw/HDFS_v1/HDFS.log
 SAMPLE_FRAC ?= 1.0
@@ -24,6 +24,9 @@ demo:               ## whole pipeline on synthetic data, no download needed
 hdfs:               ## parse + train on Loghub HDFS_v1 (SAMPLE_FRAC=0.1 for a quick run)
 	uv run loganomaly parse --log $(HDFS_LOG) --out $(ARTIFACTS) --sample-frac $(SAMPLE_FRAC)
 	uv run loganomaly train --out $(ARTIFACTS)
+
+report:             ## results + error analysis -> artifacts/report.md
+	uv run loganomaly report --out $(ARTIFACTS)
 
 dashboard:
 	uv run streamlit run app/streamlit_app.py -- --artifacts $(ARTIFACTS)
