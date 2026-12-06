@@ -70,6 +70,13 @@ Or with Docker:
 docker build -t loganomaly . && docker run --rm -p 8501:8501 loganomaly   # http://localhost:8501
 ```
 
+### Deploy to Streamlit Community Cloud
+
+At [share.streamlit.io](https://share.streamlit.io) choose this repository, branch `main`,
+main file `app/streamlit_app.py`, and Python 3.12 under *Advanced settings*. Dependencies
+come from [`app/requirements.txt`](app/requirements.txt). Without pipeline artifacts the app
+builds the synthetic demo on first start (a few seconds) and labels it as synthetic.
+
 The synthetic generator uses real HDFS message templates and five anomaly kinds, including
 a *silent* one (a replica never completes, no error is logged). It only checks that the
 pipeline works end to end. Its numbers say nothing about real-world quality.
