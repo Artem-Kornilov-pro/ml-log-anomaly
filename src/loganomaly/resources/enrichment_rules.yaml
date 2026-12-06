@@ -1,0 +1,91 @@
+# Enrichment rules turn a raw anomaly into something a SOC analyst can act on.
+#
+# Each rule is matched (case-insensitive regex) against the *templates* present in a session.
+#   severity: low | medium | high | critical
+#   mitre:    optional ATT&CK mapping, used for security log sources
+#
+# The HDFS rules describe operational failures: HDFS_v1 contains no attacks. The `auth` rules
+# show how the same mechanism maps security events to ATT&CK; they are used once a security
+# dataset is added (see the roadmap).
+
+rules:
+  # --- HDFS -------------------------------------------------------------------------------
+  - id: hdfs-write-pipeline-failure
+    source: hdfs
+    pattern: "Exception in receiveBlock|writeBlock .* received exception|PacketResponder .* Exception|Interrupted"
+    category: Data transfer failure
+    severity: high
+    description: >-
+      A replica write was aborted mid-transfer. Data may be under-replicated until the
+      NameNode schedules re-replication.
+    actions:
+      - Check DataNode health and network path between the source and destination nodes.
+      - Run `hdfs fsck <path> -blocks -locations` and confirm the block reaches its target replication.
+      - Correlate with other blocks failing on the same DataNode in the same time window.
+
+  - id: hdfs-orphan-block
+    source: hdfs
+    pattern: "does not belong to any file"
+    category: Integrity — block without owning file
+    severity: high
+    description: >-
+      A DataNode reported a block the NameNode cannot map to any file. Usually metadata
+      corruption or a race with deletion; in a security context it can indicate data written
+      outside of normal client flows.
+    actions:
+      - Identify the reporting DataNode and the client that wrote the block.
+      - Check NameNode edit logs around the event time.
+      - Escalate to the platform team if more than one DataNode reports orphan blocks.
+
+  - id: hdfs-delete-failure
+    source: hdfs
+    pattern: "Unexpected error trying to delete block"
+    category: Storage inconsistency
+    severity: medium
+    description: A DataNode was asked to delete a block it does not hold.
+    actions:
+      - Compare NameNode block map with the DataNode volume map.
+      - Check for recent disk replacement or volume failures on the node.
+
+  - id: hdfs-redundant-store
+    source: hdfs
+    pattern: "Redundant addStoredBlock"
+    category: Replication anomaly
+    severity: medium
+    description: The same replica was reported twice, often after a retried or duplicated write.
+    actions:
+      - Check client retries and network timeouts for the write that produced this block.
+
+  - id: hdfs-read-error
+    source: hdfs
+    pattern: "Got exception while serving"
+    category: Read path error
+    severity: low
+    description: >-
+      A DataNode failed to serve a block to a client. Common and often benign on its own
+      (client disconnects); relevant in combination with other signals.
+    actions:
+      - Check whether the client retried successfully from another replica.
+
+  # --- Security log sources (examples for the roadmap) -----------------------------------
+  - id: auth-bruteforce
+    source: auth
+    pattern: "Failed password|authentication failure|Invalid user"
+    category: Credential access — brute force
+    severity: high
+    mitre: { technique: T1110, name: Brute Force }
+    description: Repeated authentication failures for one or more accounts.
+    actions:
+      - Check source IP reputation and geolocation; block at the perimeter if malicious.
+      - Verify whether any attempt from the same source succeeded afterwards.
+
+  - id: auth-root-login
+    source: auth
+    pattern: "Accepted .* for root"
+    category: Privileged access
+    severity: critical
+    mitre: { technique: T1078, name: Valid Accounts }
+    description: Direct interactive root login.
+    actions:
+      - Confirm with the system owner whether the login was expected.
+      - Review commands executed in the session.
