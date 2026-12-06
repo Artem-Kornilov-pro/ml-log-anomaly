@@ -20,3 +20,7 @@ artifacts/*
 .DS_Store
 .idea/
 .vscode/
+
+# Streamlit agent skills (environment-specific symlinks created by `streamlit skills`)
+.agents/
+.claude/skills/
