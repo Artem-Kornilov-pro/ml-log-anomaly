@@ -22,6 +22,29 @@ def _parse(args: argparse.Namespace) -> None:
     )
 
 
+def _train(args: argparse.Namespace) -> None:
+    from loganomaly.pipeline import run_train
+
+    run_train(
+        ArtifactPaths(args.out),
+        alert_rate=args.alert_rate,
+        n_estimators=args.n_estimators,
+        seed=args.seed,
+    )
+
+
+def _demo(args: argparse.Namespace) -> None:
+    """Synthetic data -> parse -> train, no downloads needed."""
+    from loganomaly.data.synthetic import generate
+    from loganomaly.pipeline import run_parse, run_train
+
+    data = args.out / "data"
+    generate(data / "HDFS.log", data / "anomaly_label.csv", n_blocks=args.blocks, seed=args.seed)
+    paths = ArtifactPaths(args.out)
+    run_parse(data / "HDFS.log", paths)
+    run_train(paths, seed=args.seed)
+
+
 def _synth(args: argparse.Namespace) -> None:
     from loganomaly.data.synthetic import generate
 
@@ -45,6 +68,24 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--test-frac", type=float, default=0.2)
     p.add_argument("--sim-threshold", type=float, default=0.5, help="Drain similarity threshold")
     p.set_defaults(func=_parse)
+
+    t = sub.add_parser("train", help="build features, fit and evaluate detectors")
+    t.add_argument("--out", type=Path, default=Path("artifacts"))
+    t.add_argument(
+        "--alert-rate",
+        type=float,
+        default=0.03,
+        help="share of sessions the unsupervised model may alert on",
+    )
+    t.add_argument("--n-estimators", type=int, default=200)
+    t.add_argument("--seed", type=int, default=42)
+    t.set_defaults(func=_train)
+
+    d = sub.add_parser("demo", help="run the whole pipeline on synthetic data")
+    d.add_argument("--out", type=Path, default=Path("artifacts/demo"))
+    d.add_argument("--blocks", type=int, default=5000)
+    d.add_argument("--seed", type=int, default=7)
+    d.set_defaults(func=_demo)
 
     s = sub.add_parser("synth", help="generate a synthetic HDFS-like dataset")
     s.add_argument("--out", type=Path, default=Path("data/synthetic"))
