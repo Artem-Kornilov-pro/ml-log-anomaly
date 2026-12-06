@@ -35,14 +35,9 @@ def _train(args: argparse.Namespace) -> None:
 
 def _demo(args: argparse.Namespace) -> None:
     """Synthetic data -> parse -> train, no downloads needed."""
-    from loganomaly.data.synthetic import generate
-    from loganomaly.pipeline import run_parse, run_train
+    from loganomaly.pipeline import run_demo
 
-    data = args.out / "data"
-    generate(data / "HDFS.log", data / "anomaly_label.csv", n_blocks=args.blocks, seed=args.seed)
-    paths = ArtifactPaths(args.out)
-    run_parse(data / "HDFS.log", paths)
-    run_train(paths, seed=args.seed)
+    run_demo(ArtifactPaths(args.out), n_blocks=args.blocks, seed=args.seed)
 
 
 def _report(args: argparse.Namespace) -> None:
