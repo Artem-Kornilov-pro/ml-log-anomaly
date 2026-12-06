@@ -298,7 +298,7 @@ def render_triage(queue: pd.DataFrame) -> None:
             st.markdown(f"- {a}")
 
     st.markdown("**Session log** (lines behind the decision are highlighted)")
-    lines = ws.events_by_block[block_id][
+    lines = ws.session_events(block_id)[
         ["line_no", "ts", "level", "component", "content", "template_id"]
     ]
     hot = {e["line_no"] for e in inc.evidence}

@@ -36,3 +36,11 @@ def test_template_profile(ws) -> None:
     assert {"template", "in_normal", "in_anomalous", "lift"} <= set(prof.columns)
     assert prof["lift"].is_monotonic_decreasing
     assert pd.api.types.is_float_dtype(prof["in_normal"])
+
+
+def test_session_events_are_complete_and_ordered(ws) -> None:
+    for blk in ws.sessions.index[:50]:
+        lines = ws.session_events(blk)
+        assert (lines["block_id"] == blk).all()
+        assert lines["line_no"].is_monotonic_increasing
+        assert len(lines) == ws.sessions.at[blk, "n_events"]
