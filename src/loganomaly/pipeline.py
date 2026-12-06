@@ -117,3 +117,16 @@ def format_metrics(metrics: dict) -> str:
             f"{pr_auc:>8}{m['alerts']:>8}"
         )
     return "\n".join(rows)
+
+
+def run_demo(out: ArtifactPaths, n_blocks: int = 5000, seed: int = 7) -> dict:
+    """Synthetic data -> parse -> train. Marks the metrics as synthetic for the UI."""
+    from loganomaly.data.synthetic import generate
+
+    data = out.root / "data"
+    generate(data / "HDFS.log", data / "anomaly_label.csv", n_blocks=n_blocks, seed=seed)
+    run_parse(data / "HDFS.log", out)
+    metrics = run_train(out, seed=seed)
+    metrics["dataset"]["synthetic"] = True
+    out.metrics.write_text(json.dumps(metrics, indent=2))
+    return metrics
