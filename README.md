@@ -6,15 +6,16 @@
 
 **Interpretable log anomaly detection for SOC triage.** The pipeline parses raw logs into
 sessions, scores them with tree ensembles and explains every alert in terms an analyst can
-act on. The output is not *"session 4812 has score 0.87"* but an incident card like this
-(illustrative):
+act on. The output is not *"session 4812 has score 0.87"* but an incident card. A real one
+from HDFS_v1, for an anomaly that a keyword rule cannot see because no error was ever logged:
 
-> **▲ HIGH — Data transfer failure** on `blk_…`
-> `'writeBlock <BLK> received exception …'` occurred 1x (typical 0x) ·
-> `'Received block <BLK> of size <NUM> from <IP>'` occurred 1x (typical 3x)
-> **First actions:** check DataNode health and the network path between replicas; run
-> `hdfs fsck` and confirm the block reaches its target replication; …
-> [Export JSON → ticket / SOAR]
+> **● MEDIUM — Unusual behaviour (no known pattern), Missing expected events**
+> on `blk_-3421045249000458587`
+> - `'Received block <BLK> of size <NUM> from <IP>'` occurred **0x** (typical 3x)
+> - `'BLOCK* NameSystem.addStoredBlock: blockMap updated …'` occurred **0x** (typical 3x)
+> - `'Receiving block <BLK> src: <IP> dest: <IP>'` occurred **1x** (typical 3x)
+>
+> *The write started and never completed.* [Export JSON → ticket / SOAR]
 
 ## Why
 
@@ -83,9 +84,49 @@ cd data/raw
 curl -L -o HDFS_v1.zip "https://zenodo.org/records/8196385/files/HDFS_v1.zip?download=1"
 unzip HDFS_v1.zip -d HDFS_v1 && cd ../..
 
-make hdfs SAMPLE_FRAC=0.1    # 10% of blocks for a quick run; drop SAMPLE_FRAC for the full run
+make hdfs SAMPLE_FRAC=0.1    # 10% of blocks: ~25s; drop SAMPLE_FRAC for the full run
 make dashboard
+uv run loganomaly report     # results + error analysis as markdown
 ```
+
+The full run on a 16 GB Apple-silicon laptop takes about 55s to parse all 11.2M lines
+(peak memory 2.7 GB) and about 10s to train and score all three detectors.
+
+## Results on HDFS_v1
+
+Full dataset, chronological split: 460,049 train and 115,012 test sessions (test anomaly
+rate 1.46%), 46 mined templates.
+
+| Detector | Precision | Recall | F1 | PR-AUC | Alerts | Missed |
+|---|---:|---:|---:|---:|---:|---:|
+| RandomForest (supervised) | 1.000 | 0.996 | **0.998** | 1.000 | 1,672 | 7 |
+| Keyword rule (SIEM-style baseline) | 1.000 | 0.490 | 0.658 | n/a | 823 | 856 |
+| IsolationForest (unsupervised, 3% alert budget) | 0.328 | 0.710 | 0.449 | 0.701 | 3,631 | 487 |
+| Keyword rule **OR** IsolationForest | 0.361 | 0.819 | 0.501 | n/a | 3,814 | 304 |
+
+Full error analysis: [`docs/results_hdfs.md`](docs/results_hdfs.md).
+
+**What the numbers say**
+
+- **A keyword rule is precise but blind to silent failures.** It never fires on a normal
+  session, but it misses half of the anomalies. Of those 856, **463 are writes that started
+  and never finished**: `allocateBlock` and `Receiving block` are there, then nothing. No
+  error is ever logged, so no keyword can match. RandomForest catches 849 of the 856, and
+  the incident card explains them as *missing expected events*
+  (`'Received block …' occurred 0x (typical 3x)`).
+- **For an unsupervised model, "frequent" means "normal".** IsolationForest misses 177
+  sessions with an explicit `Unexpected error trying to delete block`. A burst of these
+  errors in the training period hit 1.1% of sessions, so the model learned them as normal
+  behaviour. Failure storms in the training window poison unsupervised baselines. That is
+  why the rule and the model complement each other: their union reaches 0.82 recall.
+- **"Rare" does not mean "malicious".** 1,951 of IsolationForest's 2,439 false positives
+  are normal sessions with an extra `Verification succeeded` (a periodic block scanner
+  check). The SHAP drivers make this visible in one click, and a suppression rule would
+  remove most of this noise.
+- **Supervised results on HDFS are near-perfect**, in line with published results for
+  this benchmark. HDFS anomalies are highly regular, and a SOC rarely has labels like
+  these. The realistic path is to start with rules plus an unsupervised model, then
+  collect analyst verdicts from the triage UI as labels.
 
 ## CLI
 
@@ -112,6 +153,9 @@ Artifacts: `events.parquet`, `sessions.parquet`, `templates.csv`, `features.parq
 - **Drain merges near-identical lines.** For example, `PacketResponder … terminating` and
   `… Interrupted.` share a template. `--sim-threshold` trades this off against template
   explosion.
+- **Unsupervised ≠ label-free magic.** IsolationForest learns whatever was frequent in the
+  training window, including failure storms (see results). Retraining windows and
+  suppression of known-benign patterns matter as much as the algorithm.
 - **The supervised model needs labels**, which a real SOC rarely has. IsolationForest with
   an alert budget is the realistic starting point. Analyst verdicts from the triage UI
   could feed the supervised model later.
